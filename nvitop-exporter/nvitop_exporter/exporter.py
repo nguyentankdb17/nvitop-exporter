@@ -24,11 +24,52 @@ from typing import Sequence
 
 from prometheus_client import REGISTRY, CollectorRegistry, Gauge, Info
 
-from nvitop import Device, GpuProcess, MiB, MigDevice, PhysicalDevice, host
+from nvitop import Device, GpuProcess, MiB, MigDevice, PhysicalDevice, host, libnvml
 from nvitop_exporter.utils import get_ip_address
 
+ADDITIONAL_METRICS = (
+    ('gpu_power_violation', Gauge, 'NVML_FI_DEV_PERF_POLICY_POWER', 240, 'Power throttling duration (s).', 1e-6),
+    ('gpu_thermal_violation', Gauge, 'NVML_FI_DEV_PERF_POLICY_THERMAL', 241, 'Thermal throttling duration (s).', 1e-6),
+    ('gpu_sync_boost_violation', Gauge, 'NVML_FI_DEV_PERF_POLICY_SYNC_BOOST', 242, 'Sync boost throttling duration (s).', 1e-6),
+    ('gpu_board_limit_violation', Gauge, 'NVML_FI_DEV_PERF_POLICY_BOARD_LIMIT', 243, 'Board limit throttling duration (s).', 1e-6),
+    ('gpu_low_util_violation', Gauge, 'NVML_FI_DEV_PERF_POLICY_LOW_UTILIZATION', 244, 'Low utilization throttling duration (s).', 1e-6),
+    ('gpu_reliability_violation', Gauge, 'NVML_FI_DEV_PERF_POLICY_RELIABILITY', 245, 'Reliability throttling duration (s).', 1e-6),
+    ('gpu_memory_ecc_sbe_vol_total', Gauge, 'NVML_FI_DEV_ECC_SBE_VOL_TOTAL', 310, 'Total single-bit volatile ECC errors.', 1.0),
+    ('gpu_memory_ecc_dbe_vol_total', Gauge, 'NVML_FI_DEV_ECC_DBE_VOL_TOTAL', 311, 'Total double-bit volatile ECC errors.', 1.0),
+    ('gpu_memory_ecc_sbe_agg_total', Gauge, 'NVML_FI_DEV_ECC_SBE_AGG_TOTAL', 312, 'Total single-bit persistent ECC errors.', 1.0),
+    ('gpu_memory_ecc_dbe_agg_total', Gauge, 'NVML_FI_DEV_ECC_DBE_AGG_TOTAL', 313, 'Total double-bit persistent ECC errors.', 1.0),
+    ('gpu_memory_retired_pages_sbe', Gauge, 'NVML_FI_DEV_RETIRED_SBE', 29, 'Number of retired pages due to single-bit ECC errors.', 1.0),
+    ('gpu_memory_retired_pages_dbe', Gauge, 'NVML_FI_DEV_RETIRED_DBE', 30, 'Number of retired pages due to double-bit ECC errors.', 1.0),
+    ('gpu_memory_retired_pages_pending', Gauge, 'NVML_FI_DEV_RETIRED_PENDING', 31, 'Number of pages pending retirement due to ECC errors.', 1.0),
+    ('gpu_memory_retired_pages_pending_sbe', Gauge, 'NVML_FI_DEV_RETIRED_PENDING_SBE', 92, 'Number of pages pending retirement due to single-bit ECC errors.', 1.0),
+    ('gpu_memory_retired_pages_pending_dbe', Gauge, 'NVML_FI_DEV_RETIRED_PENDING_DBE', 93, 'Number of pages pending retirement due to double-bit ECC errors.', 1.0),
+    ('gpu_nvlink_ecc_data_error_count_total', Gauge, 'NVML_FI_DEV_NVLINK_ECC_DATA_ERROR_COUNT_TOTAL', 160, 'NVLink data ECC error counter total for all links.', 1.0),
+    ('gpu_nvlink_crc_flit_error_count_total', Gauge, 'NVML_FI_DEV_NVLINK_CRC_FLIT_ERROR_COUNT_TOTAL', 38, 'Total NVLink CRC FLIT error count across all links.', 1.0),
+    ('gpu_nvlink_crc_data_error_count_total', Gauge, 'NVML_FI_DEV_NVLINK_CRC_DATA_ERROR_COUNT_TOTAL', 45, 'Total NVLink CRC data error count across all links.', 1.0),
+    ('gpu_nvlink_replay_error_count_total', Gauge, 'NVML_FI_DEV_NVLINK_REPLAY_ERROR_COUNT_TOTAL', 52, 'Total NVLink replay error count across all links.', 1.0),
+    ('gpu_nvlink_recovery_error_count_total', Gauge, 'NVML_FI_DEV_NVLINK_RECOVERY_ERROR_COUNT_TOTAL', 59, 'Total NVLink recovery error count across all links.', 1.0),
+    ('gpu_nvswitch_connected_link_count', Gauge, 'NVML_FI_DEV_NVSWITCH_CONNECTED_LINK_COUNT', 147, 'Number of NVSwitch links connected to this GPU.', 1.0),
+    ('gpu_memory_temperature', Gauge, 'NVML_FI_DEV_MEMORY_TEMP', 82, 'Memory temperature (C).', 1.0),
+    ('gpu_total_energy_consumption', Gauge, 'NVML_FI_DEV_TOTAL_ENERGY_CONSUMPTION', 83, 'Total energy consumption (J) since last driver reload.', 1e-3),
+    ('gpu_power_average', Gauge, 'NVML_FI_DEV_POWER_AVERAGE', 185, 'Average power usage (W) over the polling interval.', 1e-3),
+    ('gpu_power_instant', Gauge, 'NVML_FI_DEV_POWER_INSTANT', 186, 'Instantaneous power usage (W).', 1e-3),
+    ('gpu_power_min_limit', Gauge, 'NVML_FI_DEV_POWER_MIN_LIMIT', 187, 'Minimum allowed power limit (W).', 1e-3),
+    ('gpu_power_max_limit', Gauge, 'NVML_FI_DEV_POWER_MAX_LIMIT', 188, 'Maximum allowed power limit (W).', 1e-3),
+    ('gpu_power_default_limit', Gauge, 'NVML_FI_DEV_POWER_DEFAULT_LIMIT', 189, 'Default power limit (W) set by the driver/firmware.', 1e-3),
+    ('gpu_power_current_limit', Gauge, 'NVML_FI_DEV_POWER_CURRENT_LIMIT', 190, 'Current enforced power limit (W).', 1e-3),
+    ('gpu_pcie_replay_counter', Gauge, 'NVML_FI_DEV_PCIE_REPLAY_COUNTER', 94, 'PCIe replay counter.', 1.0),
+    ('gpu_pcie_correctable_errors_total', Gauge, 'NVML_FI_DEV_PCIE_COUNT_CORRECTABLE_ERRORS', 173, 'Total PCIe correctable errors.', 1.0),
+    ('gpu_pcie_receiver_errors_total', Gauge, 'NVML_FI_DEV_PCIE_COUNT_RECEIVER_ERROR', 175, 'Total PCIe receiver errors.', 1.0),
+    ('gpu_pcie_non_fatal_errors_total', Gauge, 'NVML_FI_DEV_PCIE_COUNT_NON_FATAL_ERROR', 179, 'Total PCIe non-fatal errors.', 1.0),
+    ('gpu_pcie_fatal_errors_total', Gauge, 'NVML_FI_DEV_PCIE_COUNT_FATAL_ERROR', 180, 'Total PCIe fatal errors.', 1.0),
+    ('gpu_pcie_lcrc_errors_total', Gauge, 'NVML_FI_DEV_PCIE_COUNT_LCRC_ERROR', 182, 'Total PCIe LCRC errors.', 1.0),
+    ('gpu_memory_remapped_rows_corrected', Gauge, 'NVML_FI_DEV_REMAPPED_COR', 142, 'Number of remapped rows due to correctable ECC errors.', 1.0),
+    ('gpu_memory_remapped_rows_uncorrected', Gauge, 'NVML_FI_DEV_REMAPPED_UNC', 143, 'Number of remapped rows due to uncorrectable ECC errors.', 1.0),
+    ('gpu_memory_remapped_rows_pending', Gauge, 'NVML_FI_DEV_REMAPPED_PENDING', 144, 'Number of rows pending remapping due to ECC errors.', 1.0),
+    ('gpu_memory_remapped_rows_failure', Gauge, 'NVML_FI_DEV_REMAPPED_FAILURE', 145, 'Row remap failure indicator (1 if remapping failed, 0 otherwise).', 1.0),
+)
 
-class PrometheusExporter:  # pylint: disable=too-many-instance-attributes
+class gpu_PrometheusExporter:  # pylint: disable=too-many-instance-attributes
     """Prometheus exporter built on top of ``nvitop``."""
 
     def __init__(  # pylint: disable=too-many-statements
@@ -715,6 +756,26 @@ class PrometheusExporter:  # pylint: disable=too-many-instance-attributes
         uuid = device.uuid()
 
         with device.oneshot():
+            if device.handle is not None:
+                field_ids = [
+                    getattr(libnvml, field_name, fallback) if field_name else fallback
+                    for _, _, field_name, fallback, _, _ in ADDITIONAL_METRICS
+                ]
+                try:
+                    field_values = libnvml.nvmlQueryFieldValues(device.handle, field_ids)
+                except libnvml.NVMLError:
+                    field_values = [(math.nan, 0)] * len(ADDITIONAL_METRICS)
+                for (metric_name, _, _, _, _, scale), (value, _) in zip(
+                    ADDITIONAL_METRICS,
+                    field_values,
+                ):
+                    self.additional_metrics[metric_name].labels(
+                        hostname=self.hostname,
+                        index=index,
+                        devicename=name,
+                        uuid=uuid,
+                    ).set(float(value) * scale if libnvml.nvmlCheckReturn(value) else math.nan) 
+
             for gauge, value in (
                 (self.gpu_utilization, float(device.gpu_utilization())),
                 (self.gpu_memory_utilization, float(device.memory_utilization())),
