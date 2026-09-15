@@ -682,6 +682,15 @@ class PrometheusExporter:  # pylint: disable=too-many-instance-attributes
             registry=self.registry,
         )
 
+        self.additional_metrics: dict[str, Gauge] = {}
+        for metric_name, metric_class, _, _, documentation, _ in ADDITIONAL_METRICS:
+            self.additional_metrics[metric_name] = metric_class(
+                name=metric_name,
+                documentation=documentation,
+                labelnames=['hostname', 'index', 'devicename', 'uuid'],
+                registry=self.registry,
+            )
+
     def collect(self) -> None:
         """Collect metrics."""
         while True:
