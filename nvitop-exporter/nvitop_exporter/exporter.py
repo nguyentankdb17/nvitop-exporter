@@ -69,7 +69,7 @@ ADDITIONAL_METRICS = (
     ('gpu_memory_remapped_rows_failure', Gauge, 'NVML_FI_DEV_REMAPPED_FAILURE', 145, 'Row remap failure indicator (1 if remapping failed, 0 otherwise).', 1.0),
 )
 
-class gpu_PrometheusExporter:  # pylint: disable=too-many-instance-attributes
+class PrometheusExporter:  # pylint: disable=too-many-instance-attributes
     """Prometheus exporter built on top of ``nvitop``."""
 
     def __init__(  # pylint: disable=too-many-statements
@@ -982,3 +982,6 @@ class gpu_PrometheusExporter:  # pylint: disable=too-many-instance-attributes
                     )
                 except KeyError:  # noqa: PERF203
                     pass
+
+
+gpu_PrometheusExporter = PrometheusExporter  # Alias for backward compatibility
