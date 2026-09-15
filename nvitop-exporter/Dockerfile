@@ -5,7 +5,7 @@
 #  docker build --tag nvitop-exporter:latest --file nvitop-exporter/Dockerfile .
 #
 # ==============================================================================
-FROM ubuntu:latest
+FROM 10.60.129.132:8890/ubuntu:latest
 
 RUN . /etc/os-release && [ "${NAME}" = "Ubuntu" ] || \
   (echo "This Dockerfile is only supported on Ubuntu" >&2 && exit 1)
